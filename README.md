@@ -1,4 +1,4 @@
-# Cambium
+# nbardy/Cambium
 
 **Cheap, isolated Git worktrees for parallel coding agents.**
 
