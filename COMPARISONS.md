@@ -20,14 +20,14 @@ The latter require the published benchmark matrix on the target filesystem.
 
 ## Summary
 
-| Tool | Git model | Working-file strategy | Ignored environment | Dirty-state forks | Live I/O |
+| Tool | Git model | Working-file strategy | Ignored environment & Cargo seeds | Guarded remove & dirty forks | Live I/O |
 |---|---|---|---|---|---|
-| Git worktree | One shared repository | Normal checkout | Absent | No | Native |
+| Git worktree | One shared repository | Normal checkout | Absent | Basic (no recovery checkpoint) | Native |
 | simgit | One shared repository | Immutable CoW baseline | Not its main scope | No | Native on macOS/reflink Linux; overlay fallback on other Linux filesystems |
 | cow | Independent repo clone by default | Whole-directory APFS/reflink clone | Whole live tree plus special handling | No | Native |
 | ArtifactFS | Git-backed mounted view | Lazy blob hydration | Writable overlay | Mount overlay | FUSE daemon |
 | EdenFS/Sapling | Virtual source filesystem | Lazy materialization | Overlay/materialized state | SCM-specific | Virtual filesystem |
-| **Cambium** | **One shared repository** | **CoW baseline or Git fallback** | **Explicit receipts and path policies** | **Hidden Git roots** | **Native** |
+| **Cambium v1.0** | **One shared repository** | **CoW baseline or Git fallback** | **Declared policies + Rust `cargo-deps` seeds** | **13 typed guards, `removed/*` checkpoints, hidden forks** | **Native** |
 
 ## Plain Git worktrees
 
@@ -74,12 +74,20 @@ higher cold-creation cost than normal worktrees.
 
 ### Cambium differs
 
-Cambium adds branch-correct ignored-environment receipts, user-defined path
-policies, composite source/environment checkpoints, checkpoint lineage,
-adoption/reconciliation, and a larger crash-recovery/control plane.
+Cambium adds branch-correct ignored-environment receipts, Rust `cargo-deps`
+third-party compilation seeds (`seed warm` / harvest-on-remove), guarded
+removals with 13 typed refusal reasons and automatic `removed/*` recovery
+checkpoints, filesystem-lock `in-use` detection, multi-repo cache budgets
+(`maintain --all-repos --caches-only --max-unused-bytes`), and Claude Code /
+Codex hooks.
 
-Until Cambium's APFS matrix is published, simgit is the safer proven choice for
-"make tracked linked worktrees use less disk."
+On our 2026-11-28 macOS Apple Silicon APFS benchmark (8 worktrees, 1,000 tracked
++ 500 dep files × 64 KiB each), Cambium used **65.0 MiB** physical APFS disk
+with **8/8 environments materialized** (versus **67.7 MiB** for `simgit` with
+0/8 environments and **764.1 MiB** for `git worktree` + env copy), and ran first
+`git status` across all 8 worktrees in **0.39s** (versus **0.50s** for `simgit`
+and **3.42s** for `git` + env copy). Raw JSON:
+[`docs/benchmark-results/2026-11-28-darwin-arm64/benchmark-apfs.json`](docs/benchmark-results/2026-11-28-darwin-arm64/benchmark-apfs.json).
 
 ## cow
 
@@ -174,20 +182,23 @@ No other baseline above currently advertises that exact combination.
 
 ## Evidence status
 
-Implemented and tested:
+Implemented, tested, and measured on macOS Apple Silicon (APFS) and Linux (ext4/overlayfs):
 
-- real worktree registration;
-- Git-checkout fallback;
-- path-policy safety and branch-correct receipts;
-- environment isolation/recreation;
-- dirty checkpoint/fork behavior;
-- concurrency and interrupted-operation recovery.
+- **APFS 8-worktree disk & status (`2026-11-28`, darwin/arm64):** `cambium-auto`
+  used **65.0 MiB** physical disk with 8/8 environments materialized vs **764.1 MiB**
+  for `git + env copy` (**11.8× less**) and **67.7 MiB** for `simgit` (0/8 envs);
+  first `git status` across 8 worktrees was **0.39s** vs **3.42s** (**8.7× faster**).
+- **Rust `cargo-deps` seeding (`2026-11-28`, darwin/arm64, 167-crate workspace):**
+  cold `git worktree` + `cargo build --offline` took **176.3s** (118 crates) and
+  **693.7 MiB**; Cambium `cargo-deps` seeded worktree took **31.1s** (15 local
+  crates; 103 third-party deps reused) and **201.6 MiB** exact APFS exclusive
+  bytes (**5.7× faster**, **3.4× less disk**).
+- **Linux fallback & cache-retention evidence:** recorded under
+  [`docs/benchmark-results/`](docs/benchmark-results/).
 
-Still awaiting target-hardware evidence:
+Still open for future comparison passes:
 
-- equal-semantics APFS timing and physical-allocation comparison against Git,
-  simgit, and cow;
-- real monorepo measurements;
-- prepared-index and root-clone tradeoffs.
+- side-by-side macOS measurement with `cow` installed on the same host;
+- large monorepo (100k+ file) APFS comparison.
 
-See [docs/VALIDATION.md](docs/VALIDATION.md) and the open APFS benchmark issue.
+See [docs/VALIDATION.md](docs/VALIDATION.md) and [`docs/charts/apfs-benchmarks.svg`](docs/charts/apfs-benchmarks.svg).

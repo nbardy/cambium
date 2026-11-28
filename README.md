@@ -13,25 +13,26 @@ actually changes. After creation it is ordinary Git: branches, `git status`,
 editors, and package managers all work normally, and every worktree survives
 uninstalling Cambium.
 
-- **Copy-on-write baselines & warm deps:** Tracked files, `node_modules`, and
-  Rust `cargo-deps` `target/` seeds clone without duplicating unchanged blocks.
-- **Never lose an agent's work:** `cambium remove` refuses dirty, unpushed,
-  unmerged, or in-use worktrees by default, and snapshots every removal to a
-  recoverable `removed/*` checkpoint.
-- **Built for parallel fleets:** Multi-repo housekeeping (`maintain --all-repos`),
-  bounded cache budgets (`--max-unused-bytes`), and filesystem-lock `in-use`
-  detection.
-- **Drop-in for Claude Code & Codex:** Adapters included in `integrations/`.
-  Single Go binary, zero runtime dependencies.
+![Cambium APFS disk, speed, and Rust cargo-deps benchmarks](docs/charts/apfs-benchmarks.svg)
 
-## Quick start
+<sub>Measured 2026-11-28 on macOS Apple Silicon (APFS): 8 worktrees (1,000 tracked + 500 dep files × 64 KiB each) and a 167-crate Rust workspace (`cargo build --offline`, `rustc 1.99.1`, no `sccache`). Raw JSON in [`docs/benchmark-results/2026-11-28-darwin-arm64/`](docs/benchmark-results/2026-11-28-darwin-arm64/).</sub>
+
+## Install (one prompt for your coding agent)
+
+Paste this into Claude Code, Codex, Cursor, or Antigravity to install `cambium`,
+configure your workspace root, wire up hooks, and add worktree rules to `AGENTS.md`:
+
+```text
+Read https://raw.githubusercontent.com/nbardy/cambium/main/INSTALL.md and set up cambium on this machine.
+```
+
+Or install manually (single Go binary, zero runtime dependencies; requires Git 2.36+):
 
 ```bash
 go install github.com/nbardy/cambium/cmd/cambium@latest
-go install github.com/nbardy/cambium/cmd/git-cambium@latest
 
 cd my-repo
-git cambium add -b agent/auth --name agent-auth ../agent-auth main
+cambium add -b agent/auth --name agent-auth ../agent-auth main
 cd ../agent-auth                              # real Git worktree, warm deps
 
 cd -
@@ -39,8 +40,32 @@ cambium remove --delete-branch agent-auth     # guarded; refuses dirty/unpushed
 cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB
 ```
 
-Requires Git 2.36+. Run `cambium init` for repo-local settings or
-`cambium env explain <name>` to inspect dependency state.
+Want `git cambium ...` syntax? Git dispatches subcommands via a `git-cambium`
+binary on `$PATH` — just symlink `ln -sf "$(which cambium)" "$(dirname "$(which cambium)")/git-cambium"`
+(or see [INSTALL.md](INSTALL.md)).
+
+## Why Cambium vs alternatives
+
+| Tool | Real linked Git worktree | APFS / reflink CoW | Warm deps + Rust `cargo-deps` seeds | Guarded remove + recovery checkpoints | No FUSE / daemon |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| `git worktree` | Yes | No | No | Basic (`--force` loses work) | Yes |
+| [simgit](https://github.com/abendrothj/simgit) | Yes | Yes | No | No | Yes (overlay on non-CoW Linux) |
+| [cow](https://github.com/joeinnes/cow) | No (independent clone) | Yes | Whole-tree clone (copies `.env` too) | No | Yes |
+| [ArtifactFS](https://github.com/cloudflare/artifact-fs) | Virtual mount | Overlay | Overlay | Mount-scoped | No (FUSE daemon) |
+| **Cambium** | **Yes** | **Yes** | **Yes (declared paths only)** | **Yes (13 guards + `removed/*`)** | **Yes** |
+
+- **Never lose an agent's work:** `cambium remove` refuses dirty, unpushed,
+  unmerged, or in-use worktrees by default, and snapshots every removal to a
+  recoverable `removed/*` checkpoint.
+- **Rust compilation sharing (`cargo-deps`):** Clones compiled third-party
+  dependencies from a shared seed while rebuilding only local workspace crates —
+  no stale freshness bugs, **5.7× faster** new-worktree builds and **3.4× less**
+  exclusive APFS disk in our 167-crate measurement.
+- **Built for parallel fleets:** Multi-repo housekeeping (`maintain --all-repos`),
+  bounded cache budgets (`--max-unused-bytes`), filesystem-lock `in-use` checks,
+  and drop-in hooks for Claude Code & Codex (`integrations/`).
+
+Full breakdown: [COMPARISONS.md](COMPARISONS.md).
 
 ## Guarded removal, housekeeping and archiving
 

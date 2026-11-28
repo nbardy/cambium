@@ -1,0 +1,46 @@
+{
+  "workspace": "loft (167 Cargo.lock crates, cargo build --offline -p loft-cli, RUSTC_WRAPPER='')",
+  "git_worktree": {
+    "add_seconds": 1.893,
+    "build_seconds": 174.376,
+    "total_seconds": 176.27,
+    "crates_compiled": 118,
+    "target_logical_bytes": 623664325
+  },
+  "cambium_seeded": {
+    "add_seconds": 7.653,
+    "build_seconds": 23.434,
+    "total_seconds": 31.087,
+    "crates_compiled": 15,
+    "target_logical_bytes": 623672196,
+    "status": [
+      {
+        "name": "bench-cam",
+        "repository": "/private/tmp/cambium-rust-bench/repo",
+        "path": "/private/tmp/cambium-rust-bench/wt-cambium",
+        "branch": "bench-cam",
+        "ephemeral": false,
+        "missing": false,
+        "dirty_paths": 0,
+        "unpushed_commits": 0,
+        "has_commits": false,
+        "merged": true,
+        "merged_into": "origin/main",
+        "size": {
+          "logical_bytes": 727420213,
+          "exclusive_bytes": 211415040,
+          "exclusive_exact": true,
+          "files": 5108
+        },
+        "last_used_at": "2026-11-28T07:22:06.32274Z",
+        "dependency_seeds": [
+          {
+            "path": "target",
+            "reason": "seeded",
+            "detail": "149 dependency units for rustc 1.99.1"
+          }
+        ]
+      }
+    ]
+  }
+}
