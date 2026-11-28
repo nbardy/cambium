@@ -22,7 +22,17 @@ cambium prune --max-unused-bytes 0
 
 # Alternatively, select entries by minimum idle age.
 cambium prune --older-than 24h
+
+# Apply a cache budget across every registered repo without touching workspaces.
+cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB
 ```
+
+`maintain --caches-only` skips workspace reconciliation and merged-worktree
+removal and only runs cache pruning (honoring `--max-unused-bytes`,
+`--older-than`, `--dry-run`, and `--exclude` / `protected_repos`). Repositories
+that enable `prune_merged_on_add = true` also run a best-effort stale-cache
+prune (`--older-than 24h`) during `cambium add` so unreferenced baselines and
+layers do not accumulate between manual maintenance runs.
 
 `--older-than` and `--max-unused-bytes` are mutually exclusive. Supplying a
 budget replaces the default seven-day threshold. The budget accepts a

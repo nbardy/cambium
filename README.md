@@ -62,6 +62,7 @@ cambium status --all            # dirty, unpushed, merged, in-use, exclusive byt
 cambium prune --merged main     # remove clean workspaces already in main
 cambium maintain --all-repos    # reconcile + forget --missing + prune caches
 cambium maintain --all-repos --exclude ~/git/loft   # skip repositories you protect
+cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB  # cache-only budget across repos
 ```
 
 A workspace is "in use" when `cambium run` holds its use marker or Cargo holds a
@@ -191,8 +192,12 @@ exercises both against real git.
 ## More
 
 - **Cache retention:** `cambium prune --max-unused-bytes 2GiB` bounds retained
-  unused cache content while preserving live workspaces and checkpoints. Add
-  `--dry-run --json` to inspect the plan; use `0` to remove all unused entries.
+  unused cache content while preserving live workspaces and checkpoints;
+  `cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB` applies
+  that budget across every registered repo without touching workspaces or
+  branches. Repos with `prune_merged_on_add = true` also auto-prune unused
+  caches older than 24h during `add`. Add `--dry-run --json` to inspect the
+  plan; use `0` to remove all unused entries.
   See [cache retention](docs/CACHE_RETENTION.md) for logical-byte accounting.
 - **Checkpoints:** `cambium checkpoint` / `cambium fork` snapshot uncommitted
   work and branch from it without visible commits.

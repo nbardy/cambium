@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`maintain --caches-only` and `--max-unused-bytes`.** Prune unused baselines and environment layers across one or all registered repositories (`cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB`) without reconciling or removing workspaces or branches.
+- **Auto-prune stale caches on `add`.** Repositories with `prune_merged_on_add = true` now also run a best-effort prune of unused cache entries older than 24h during `cambium add`.
+
 ## 0.10.1 - loud cold seeds, `seed warm`, harvest-on-remove, Rust cargo-deps default
 
 - **Loud cold seeds.** `cambium add` and `cambium status` (text and `--json`) report when a seed rule cloned nothing, with a typed reason (`no_source_build`, capture failure, toolchain mismatch, etc.), and recover from incomplete layers without ever recording an unbacked `present: true` layer.
