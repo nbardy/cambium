@@ -1,42 +1,46 @@
 # Cambium
 
-**Cheap, isolated Git worktrees for parallel coding agents.**
+**Fast, cheap, safe Git worktrees for parallel coding agents.**
 
 Running several agents on one repository means one worktree each. A plain
 `git worktree add` writes a full copy of every tracked file, and then each
-worktree needs its own `npm install` / `cargo build`. Ten agents on a large repo
-can fill a laptop disk in days.
+worktree needs its own `npm install` or `cargo build`. Ten agents on a large
+repo can fill a laptop disk in days.
 
 Cambium creates the same **real Git worktrees**, but on copy-on-write
 filesystems (APFS, btrfs, XFS) they share disk with each other until a file
-actually changes.
+actually changes. After creation it is ordinary Git: branches, `git status`,
+editors, and package managers all work normally, and every worktree survives
+uninstalling Cambium.
 
-After creation it is ordinary Git: branches, `git status`, editors, and package
-managers all work normally, and the worktree survives uninstalling Cambium.
-Dependency folders can provide a warm start. Cambium distinguishes missing,
-copied-but-unverified, and validated environments; it does not infer runnable
-dependencies from the existence of a directory.
+- **Copy-on-write baselines & warm deps:** Tracked files, `node_modules`, and
+  Rust `cargo-deps` `target/` seeds clone without duplicating unchanged blocks.
+- **Never lose an agent's work:** `cambium remove` refuses dirty, unpushed,
+  unmerged, or in-use worktrees by default, and snapshots every removal to a
+  recoverable `removed/*` checkpoint.
+- **Built for parallel fleets:** Multi-repo housekeeping (`maintain --all-repos`),
+  bounded cache budgets (`--max-unused-bytes`), and filesystem-lock `in-use`
+  detection.
+- **Drop-in for Claude Code & Codex:** Adapters included in `integrations/`.
+  Single Go binary, zero runtime dependencies.
 
 ## Quick start
-
-Requires Git 2.36 or newer. Cambium uses Git's
-[NUL-delimited worktree listing](https://git-scm.com/docs/git-worktree/2.36.0)
-to preserve paths containing newlines and other unusual characters.
 
 ```bash
 go install github.com/nbardy/cambium/cmd/cambium@latest
 go install github.com/nbardy/cambium/cmd/git-cambium@latest
 
 cd my-repo
-cambium init                                  # optional; writes local settings
 git cambium add -b agent/auth --name agent-auth ../agent-auth main
-cambium env explain agent-auth                # inspect missing/unverified paths
-cd ../agent-auth                              # run your normal install/build checks
+cd ../agent-auth                              # real Git worktree, warm deps
 
-cd -                                         # return to the original checkout
-cambium remove --delete-branch agent-auth     # when the agent is done
-cambium prune                                 # drop old, unused caches
+cd -
+cambium remove --delete-branch agent-auth     # guarded; refuses dirty/unpushed
+cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB
 ```
+
+Requires Git 2.36+. Run `cambium init` for repo-local settings or
+`cambium env explain <name>` to inspect dependency state.
 
 ## Guarded removal, housekeeping and archiving
 
