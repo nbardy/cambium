@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - guarded worktrees, Cargo seeds, lock-based use detection, and cache hygiene
 
+First stable release, unifying `release/v0.10` onto `main`.
+
+- **Filesystem-lock workspace-use detection.** `cambium run` and guarded removal use OS file locks to detect active workspaces cleanly without relying on fragile PID-only markers; unreadable or legacy markers report `in-use-unknown` and keep the workspace.
 - **`maintain --caches-only` and `--max-unused-bytes`.** Prune unused baselines and environment layers across one or all registered repositories (`cambium maintain --all-repos --caches-only --max-unused-bytes 2GiB`) without reconciling or removing workspaces or branches.
 - **Auto-prune stale caches on `add`.** Repositories with `prune_merged_on_add = true` now also run a best-effort prune of unused cache entries older than 24h during `cambium add`.
+- **Reliable macOS test defaults.** `make test` and `make test-race` default to `-p 1 -parallel 1` to avoid macOS 15.5 XNU proc-table lock deadlocks under concurrent Git/APFS test packages.
+- **Everything from v0.8–v0.10.1 promoted to `main`.** Guarded removals (13 typed refusal reasons + exit 3), `removed/*` recovery checkpoints, `unpushed` and submodule protection, `cargo-deps` seeding + `seed warm` / harvest-on-remove, multi-repo registry & `maintain --all-repos --exclude`, `--harvest` / `--salvage-ref`, `archive`, and Claude Code / Codex hooks.
 
 ## 0.10.1 - loud cold seeds, `seed warm`, harvest-on-remove, Rust cargo-deps default
 

@@ -28,7 +28,7 @@ import (
 	"github.com/nbardy/cambium/internal/workspace"
 )
 
-var Version = "0.10.1"
+var Version = "1.0.0"
 
 type App struct {
 	Stdout io.Writer
