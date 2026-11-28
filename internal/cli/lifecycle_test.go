@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nbardy/cambium/internal/project"
 	"github.com/nbardy/cambium/internal/workspace"
@@ -349,4 +350,52 @@ func TestSubmodulesPopulateAndRemove(t *testing.T) {
 	gitCLI(t, filepath.Join(ws, "kit"), "reset", "-q", "--hard", "HEAD~1")
 	f.mustRun("remove", "kitws")
 	requireExists(t, ws, false)
+}
+
+func TestMaintainCachesOnlyAndMaxUnusedBytes(t *testing.T) {
+	f := newSafeFixture(t)
+	writeFile(t, filepath.Join(f.root, ".cambium.toml"), "version = 1\n[settings]\nmerge_target = \"main\"\n")
+	// Create a merged ephemeral workspace that ordinary `maintain` would remove.
+	ws := f.createEphemeral("keep-me")
+	writeFile(t, filepath.Join(ws, "m.txt"), "m\n")
+	gitCLI(t, ws, "add", ".")
+	gitCLI(t, ws, "commit", "-q", "-m", "merged work")
+	gitCLI(t, f.root, "merge", "-q", "--ff-only", strings.TrimSpace(gitOut(t, ws, "rev-parse", "HEAD")))
+
+	// Plant a stale unreferenced baseline cache entry.
+	stale := filepath.Join(f.root, ".git", "cambium", "baselines", "deadbeef00000000000000000000000000000000")
+	writeFile(t, filepath.Join(stale, "payload.bin"), strings.Repeat("a", 8192))
+	writeFile(t, filepath.Join(stale, "ready"), "ok\n")
+	old := time.Now().Add(-72 * time.Hour)
+	_ = os.Chtimes(filepath.Join(stale, "ready"), old, old)
+	_ = os.Chtimes(stale, old, old)
+
+	// --caches-only with --max-unused-bytes 0 must prune the stale cache while leaving the merged workspace intact.
+	out := f.mustRun("maintain", "--caches-only", "--max-unused-bytes", "0", "--json")
+	if !strings.Contains(out, `"deadbeef00000000000000000000000000000000"`) {
+		t.Fatalf("maintain --caches-only did not prune stale baseline: %s", out)
+	}
+	requireExists(t, stale, false)
+	requireExists(t, ws, true)
+
+	// Invalid flag combinations must be rejected.
+	if code := f.run("maintain", "--caches-only", "--merged", "main"); code == 0 {
+		t.Fatalf("expected --caches-only + --merged to fail")
+	}
+	if code := f.run("maintain", "--older-than", "1h", "--max-unused-bytes", "0"); code == 0 {
+		t.Fatalf("expected --older-than + --max-unused-bytes to fail")
+	}
+}
+
+func TestSweepOnAddPrunesStaleCaches(t *testing.T) {
+	f := newSafeFixture(t)
+	writeFile(t, filepath.Join(f.root, ".cambium.toml"), "version = 1\n[settings]\nmerge_target = \"main\"\nprune_merged_on_add = true\n")
+	stale := filepath.Join(f.root, ".git", "cambium", "baselines", "cafebabe00000000000000000000000000000000")
+	writeFile(t, filepath.Join(stale, "ready"), "ok\n")
+	old := time.Now().Add(-48 * time.Hour)
+	_ = os.Chtimes(filepath.Join(stale, "ready"), old, old)
+	_ = os.Chtimes(stale, old, old)
+
+	f.createEphemeral("trigger-sweep")
+	requireExists(t, stale, false)
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -132,9 +133,11 @@ func protectedRefusal(manager *workspace.Manager, verb string) error {
 func (a *App) runMaintain(ctx context.Context, args []string) (int, error) {
 	set := a.flagSet("maintain")
 	all := set.Bool("all-repos", false, "every repository under repos_root that has Cambium state")
+	cachesOnly := set.Bool("caches-only", false, "only prune unreferenced baseline/layer caches; leave workspaces and branches untouched")
 	merged := set.String("merged", "", "also remove workspaces whose HEAD is already in REF")
 	deleteBranch := set.Bool("delete-branch", false, "with --merged: delete the merged branches too")
 	olderThanValue := set.String("older-than", "168h", "minimum cache idle age; with --merged also the idle age for workspaces with no commits")
+	maxUnusedValue := set.String("max-unused-bytes", "", "cap unreferenced baseline/layer caches by LRU byte budget (e.g. 2GB, 512MB, 0)")
 	dryRun := set.Bool("dry-run", false, "report without changing anything")
 	jsonOutput := set.Bool("json", false, "emit JSON")
 	var exclude pathList
@@ -143,11 +146,31 @@ func (a *App) runMaintain(ctx context.Context, args []string) (int, error) {
 		return 1, err
 	}
 	if set.NArg() != 0 {
-		return 1, errors.New("usage: cambium maintain [--all-repos] [--exclude PATH]... [--merged REF [--delete-branch]] [--older-than DURATION] [--dry-run] [--json]")
+		return 1, errors.New("usage: cambium maintain [--all-repos] [--exclude PATH]... [--caches-only] [--merged REF [--delete-branch]] [--older-than DURATION | --max-unused-bytes SIZE] [--dry-run] [--json]")
+	}
+	if *cachesOnly && (*merged != "" || *deleteBranch) {
+		return 1, errors.New("--caches-only cannot be combined with --merged or --delete-branch")
+	}
+	olderThanSet := false
+	set.Visit(func(f *flag.Flag) {
+		if f.Name == "older-than" {
+			olderThanSet = true
+		}
+	})
+	if *maxUnusedValue != "" && olderThanSet {
+		return 1, errors.New("--max-unused-bytes and --older-than are mutually exclusive")
 	}
 	olderThan, err := time.ParseDuration(*olderThanValue)
 	if err != nil || olderThan <= 0 {
 		return 1, fmt.Errorf("parse --older-than: want a positive duration, got %q", *olderThanValue)
+	}
+	cacheOpts := workspace.CachePruneOptions{DryRun: *dryRun, OlderThan: olderThan}
+	if *maxUnusedValue != "" {
+		limit, err := parseCacheByteLimit(*maxUnusedValue)
+		if err != nil {
+			return 1, fmt.Errorf("parse --max-unused-bytes: %w", err)
+		}
+		cacheOpts = workspace.CachePruneOptions{DryRun: *dryRun, MaxUnusedBytes: &limit}
 	}
 	var managers []*workspace.Manager
 	if *all {
@@ -174,7 +197,7 @@ func (a *App) runMaintain(ctx context.Context, args []string) (int, error) {
 			reports = append(reports, report)
 			continue
 		}
-		if err := maintainOne(ctx, manager, &report, *merged, *deleteBranch, olderThan, *dryRun); err != nil {
+		if err := maintainOne(ctx, manager, &report, *cachesOnly, *merged, *deleteBranch, olderThan, cacheOpts, *dryRun); err != nil {
 			report.Error = err.Error()
 			failed = true
 		}
@@ -217,8 +240,14 @@ func (a *App) runMaintain(ctx context.Context, args []string) (int, error) {
 	return code, nil
 }
 
-func maintainOne(ctx context.Context, manager *workspace.Manager, report *MaintainReport, mergedRef string, deleteBranch bool, olderThan time.Duration, dryRun bool) error {
+func maintainOne(ctx context.Context, manager *workspace.Manager, report *MaintainReport, cachesOnly bool, mergedRef string, deleteBranch bool, olderThan time.Duration, cacheOpts workspace.CachePruneOptions, dryRun bool) error {
 	var err error
+	if cachesOnly {
+		if report.Caches, err = manager.PruneCachesWithOptions(ctx, cacheOpts); err != nil {
+			return fmt.Errorf("prune: %w", err)
+		}
+		return nil
+	}
 	if report.Reconcile, err = manager.Reconcile(ctx, dryRun); err != nil {
 		return fmt.Errorf("reconcile: %w", err)
 	}
@@ -239,7 +268,7 @@ func maintainOne(ctx context.Context, manager *workspace.Manager, report *Mainta
 	if report.Expired, err = manager.ExpireRemovedCheckpoints(ctx, workspace.RemovedKeep, dryRun); err != nil {
 		return fmt.Errorf("expire removal checkpoints: %w", err)
 	}
-	if report.Caches, err = manager.PruneCachesWithOptions(ctx, workspace.CachePruneOptions{DryRun: dryRun, OlderThan: olderThan}); err != nil {
+	if report.Caches, err = manager.PruneCachesWithOptions(ctx, cacheOpts); err != nil {
 		return fmt.Errorf("prune: %w", err)
 	}
 	return nil
@@ -276,6 +305,11 @@ func (a *App) sweepOnAdd(ctx context.Context, manager *workspace.Manager) {
 	}
 	for _, name := range result.Removed {
 		fmt.Fprintf(a.Stderr, "removed merged workspace %s\n", name)
+	}
+	// Also prune unreferenced baseline/layer caches older than sweepGrace so
+	// .git/cambium stays self-bounding even without external scheduled GC.
+	if _, cacheErr := manager.PruneCachesWithOptions(ctx, workspace.CachePruneOptions{OlderThan: sweepGrace}); cacheErr != nil {
+		fmt.Fprintf(a.Stderr, "warning: prune_merged_on_add cache prune: %v\n", cacheErr)
 	}
 }
 
